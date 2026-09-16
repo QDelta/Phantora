@@ -43,6 +43,10 @@ pub struct Args {
     /// GPU as usual, then write/merge the timing tables (CSV) on exit.
     #[arg(long)]
     pub record_perf_db: Option<path::PathBuf>,
+
+    /// Write bandwidth tax, route lengths, per-link bytes, and the demand matrix on exit.
+    #[arg(long)]
+    pub fabric_report: Option<path::PathBuf>,
 }
 
 fn parse_cores(s: &str) -> Result<Vec<usize>, Box<dyn Error + Send + Sync>> {

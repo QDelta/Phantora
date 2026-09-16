@@ -223,8 +223,7 @@ pub struct Simulator {
     exited_hosts: HashMap<HostId, i64>,
 
     nccl_unique_id: [u8; 128],
-    // TODO(cjr): update to Box<dyn NcclOps> when adding more algorithms
-    nccl_ops: SimpleRing,
+    nccl_ops: Box<dyn NcclOps>,
     comm_groups: HashMap<NcclId, Vec<(HostId, i32)>>,
     init_waiting: HashMap<NcclId, InitWaiting>,
     split_waiting: HashMap<NcclId, SplitWaiting>,
@@ -346,6 +345,13 @@ impl Simulator {
     }
 
     pub fn new(netsim: netsim::simulator::Simulator) -> Self {
+        Self::with_nccl_ops(netsim, Box::new(SimpleRing::default()))
+    }
+
+    pub fn with_nccl_ops(
+        netsim: netsim::simulator::Simulator,
+        nccl_ops: Box<dyn NcclOps>,
+    ) -> Self {
         let (cuda_estimator, torch_estimator) = Self::build_estimators();
         Simulator {
             cuda_estimator,
@@ -359,7 +365,7 @@ impl Simulator {
             exited_hosts: HashMap::new(),
 
             nccl_unique_id: [0u8; 128],
-            nccl_ops: SimpleRing::default(),
+            nccl_ops,
             comm_groups: HashMap::new(),
             init_waiting: HashMap::new(),
             split_waiting: HashMap::new(),
@@ -1717,6 +1723,23 @@ impl Simulator {
                     db.flash_attn.len(),
                 ),
                 Err(e) => log::error!("perf-db record: failed to write {}: {e}", dir.display()),
+            }
+        }
+
+        if let Some(path) = &args::get_args().fabric_report {
+            let report = self.queue.netsim().fabric_report();
+            match serde_json::to_string_pretty(&report)
+                .map_err(|e| e.to_string())
+                .and_then(|json| std::fs::write(path, json + "\n").map_err(|e| e.to_string()))
+            {
+                Ok(()) => log::info!(
+                    "fabric report: wrote {} ({} flows, bandwidth tax {:.4}, mean {:.2} links)",
+                    path.display(),
+                    report.num_flows,
+                    report.bandwidth_tax(),
+                    report.mean_hops(),
+                ),
+                Err(e) => log::error!("fabric report: failed to write {}: {e}", path.display()),
             }
         }
 

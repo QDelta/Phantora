@@ -252,6 +252,11 @@ impl EventQueue {
         }
     }
 
+    /// The network simulator, for reading measurements off it.
+    pub fn netsim(&self) -> &NetSim {
+        &self.netsim
+    }
+
     fn netsim_run_one_step(&mut self, until: Option<i64>) -> (u64, Vec<TraceRecord>) {
         let app_event = self.netsim.run_one_step(until.map(|x| (x * 1000) as _));
         match app_event.event {

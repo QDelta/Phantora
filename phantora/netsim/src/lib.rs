@@ -28,6 +28,7 @@ pub use simulator::{Event, Events};
 pub mod architecture;
 pub mod background_flow;
 pub mod config;
+pub mod direct_connect;
 pub mod timer;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

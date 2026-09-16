@@ -32,6 +32,44 @@ pub struct ExitJson {
     pub cur: i64,
 }
 
+fn select_nccl_ops(netconfig: &netsim::config::Config) -> Box<dyn phantora::nccl_ops::NcclOps> {
+    let requested = std::env::var("PHANTORA_COLLECTIVE").unwrap_or_default();
+    let spec = netsim::config::direct_connect_spec(netconfig);
+
+    match (requested.as_str(), spec) {
+        ("simple", _) => {
+            println!("collective: SimpleRing (single ring, application rank order)");
+            Box::new(phantora::nccl_ops::SimpleRing::default())
+        }
+        ("multiring", None) => panic!(
+            "PHANTORA_COLLECTIVE=multiring needs a DirectConnect topology; \
+             this netconfig has none"
+        ),
+        ("" | "multiring", Some(spec)) => {
+            println!(
+                "collective: MultiRing over {} host(s), rings {:?}",
+                spec.nhosts,
+                spec.ring_groups
+                    .iter()
+                    .map(|g| (g.group_size, &g.strides))
+                    .collect::<Vec<_>>()
+            );
+            Box::new(phantora::nccl_ops::MultiRing::new(
+                &spec,
+                &netconfig.host_mapping,
+            ))
+        }
+        ("", None) => {
+            println!("collective: SimpleRing (switch topology)");
+            Box::new(phantora::nccl_ops::SimpleRing::default())
+        }
+        (other, _) => panic!(
+            "unknown PHANTORA_COLLECTIVE={:?}; expected \"simple\" or \"multiring\"",
+            other
+        ),
+    }
+}
+
 fn main_loop() {
     // Create domain socket for Phantora simulator
     let socket_path = capi::simulator_socket_path();
@@ -42,13 +80,14 @@ fn main_loop() {
     let netconfig: netsim::config::Config = netsim::config::read_config(&get_args().net_config);
     println!("netconfig: {:#?}", netconfig);
     let cluster = netsim::config::build_cloud(&netconfig);
+    let nccl_ops = select_nccl_ops(&netconfig);
     let netsim = netsim::simulator::SimulatorBuilder::new()
         .with_setting(netconfig.simulator)
         .cluster(cluster)
         .host_mapping(netconfig.host_mapping)
         .build()
         .expect("Fail to create network simulator");
-    let mut simulator = simulator::Simulator::new(netsim);
+    let mut simulator = simulator::Simulator::with_nccl_ops(netsim, nccl_ops);
 
     loop {
         let sz = recv_socket.recv(&mut buf).unwrap();

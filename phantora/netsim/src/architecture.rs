@@ -45,6 +45,18 @@ pub enum TopoArgs {
         /// Type of network load balancer
         load_balancer_type: LoadBalancerType,
     },
+
+    /// Switchless fabric. The adjacency list is in topo_file.
+    DirectConnect {
+        /// Number of hosts
+        nhosts: usize,
+        /// Network interfaces per host
+        degree: usize,
+        /// Bandwidth of one cable, in Gbps
+        bandwidth: f64,
+        /// Path to the JSON fabric description
+        topo_file: String,
+    },
 }
 
 impl TopoArgs {
@@ -90,6 +102,10 @@ impl TopoArgs {
                 host_bw,
                 rack_bw: rack_uplink_port_bw * nspines as f64,
             },
+            Self::DirectConnect { .. } => panic!(
+                "a direct-connect fabric has no racks or switches; it cannot be \
+                 expressed as an Arbitrary topology"
+            ),
         }
     }
 
@@ -98,6 +114,8 @@ impl TopoArgs {
         match self {
             &Self::Arbitrary { .. } | &Self::FatTree { .. } => 1,
             &Self::TwoLayerMultiPath { nspines, .. } => nspines,
+            // Switchless.
+            &Self::DirectConnect { .. } => 0,
         }
     }
 
@@ -107,6 +125,8 @@ impl TopoArgs {
             &Self::Arbitrary { nracks, .. } => nracks,
             &Self::FatTree { .. } => self.by_arbitrary_topo().nracks(),
             &Self::TwoLayerMultiPath { .. } => self.by_arbitrary_topo().nracks(),
+            // Each host stands alone; there is no rack to aggregate into.
+            &Self::DirectConnect { nhosts, .. } => nhosts,
         }
     }
 
@@ -116,6 +136,7 @@ impl TopoArgs {
             &Self::Arbitrary { rack_size, .. } => rack_size,
             &Self::FatTree { .. } => self.by_arbitrary_topo().rack_size(),
             &Self::TwoLayerMultiPath { .. } => self.by_arbitrary_topo().rack_size(),
+            &Self::DirectConnect { .. } => 1,
         }
     }
 
@@ -125,6 +146,10 @@ impl TopoArgs {
             &Self::Arbitrary { host_bw, .. } => host_bw,
             &Self::FatTree { .. } => self.by_arbitrary_topo().host_bw(),
             &Self::TwoLayerMultiPath { .. } => self.by_arbitrary_topo().host_bw(),
+            // Aggregate across all interfaces, which is what a host can drive.
+            &Self::DirectConnect {
+                degree, bandwidth, ..
+            } => degree as f64 * bandwidth,
         }
     }
 
@@ -134,6 +159,9 @@ impl TopoArgs {
             &Self::Arbitrary { rack_bw, .. } => rack_bw,
             &Self::FatTree { bandwidth, .. } => bandwidth,
             &Self::TwoLayerMultiPath { .. } => self.by_arbitrary_topo().rack_bw(),
+            &Self::DirectConnect {
+                degree, bandwidth, ..
+            } => degree as f64 * bandwidth,
         }
     }
 }
@@ -168,6 +196,12 @@ impl std::fmt::Display for TopoArgs {
                 "twolayermultipath_{}_{}_{}_{}g_{}g_{:?}",
                 nspines, nracks, rack_size, host_bw, rack_uplink_port_bw, load_balancer_type,
             ),
+            TopoArgs::DirectConnect {
+                nhosts,
+                degree,
+                bandwidth,
+                ..
+            } => write!(f, "directconnect_{}_d{}_{}g", nhosts, degree, bandwidth),
         }
     }
 }

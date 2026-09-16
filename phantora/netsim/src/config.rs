@@ -7,6 +7,7 @@ use crate::architecture::{
 };
 use crate::bandwidth::BandwidthTrait;
 use crate::cluster::{Cluster, Topology};
+use crate::direct_connect::{build_direct_connect_cluster, DirectConnectSpec};
 use crate::simulator::SimulatorSetting;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,9 +36,18 @@ pub fn read_config<T: serde::de::DeserializeOwned, P: AsRef<path::Path>>(path: P
     toml::from_str(&content).expect("parse failed")
 }
 
+pub fn direct_connect_spec(setting: &Config) -> Option<DirectConnectSpec> {
+    match &setting.topology {
+        TopoArgs::DirectConnect { topo_file, .. } => {
+            Some(DirectConnectSpec::from_file(topo_file))
+        }
+        _ => None,
+    }
+}
+
 pub fn build_cloud(setting: &Config) -> Cluster {
-    match setting.topology {
-        TopoArgs::FatTree {
+    match &setting.topology {
+        &TopoArgs::FatTree {
             nports,
             bandwidth,
             oversub_ratio,
@@ -46,13 +56,13 @@ pub fn build_cloud(setting: &Config) -> Cluster {
             assert_eq!(cluster.num_hosts(), nports * nports * nports / 4);
             cluster
         }
-        TopoArgs::Arbitrary {
+        &TopoArgs::Arbitrary {
             nracks,
             rack_size,
             host_bw,
             rack_bw,
         } => build_arbitrary_cluster(nracks, rack_size, host_bw.gbps(), rack_bw.gbps()),
-        TopoArgs::TwoLayerMultiPath {
+        &TopoArgs::TwoLayerMultiPath {
             nspines,
             nracks,
             rack_size,
@@ -66,5 +76,31 @@ pub fn build_cloud(setting: &Config) -> Cluster {
             host_bw.gbps(),
             rack_uplink_port_bw.gbps(),
         ),
+        TopoArgs::DirectConnect {
+            nhosts,
+            degree,
+            bandwidth,
+            topo_file,
+        } => {
+            let spec = DirectConnectSpec::from_file(topo_file);
+            assert_eq!(
+                spec.nhosts, *nhosts,
+                "netconfig declares nhosts={} but {} declares {}",
+                nhosts, topo_file, spec.nhosts
+            );
+            assert_eq!(
+                spec.degree, *degree,
+                "netconfig declares degree={} but {} declares {}",
+                degree, topo_file, spec.degree
+            );
+            assert!(
+                (spec.bandwidth_gbps - *bandwidth).abs() < 1e-9,
+                "netconfig declares bandwidth={} but {} declares {}",
+                bandwidth,
+                topo_file,
+                spec.bandwidth_gbps
+            );
+            build_direct_connect_cluster(&spec)
+        }
     }
 }

@@ -104,6 +104,33 @@ impl std::fmt::Debug for Box<dyn Topology> {
     }
 }
 
+/// One precomputed path per pair, for topologies the ancestor walk cannot route.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct RouteTable {
+    n: usize,
+    paths: Vec<Option<Vec<usize>>>,
+}
+
+impl RouteTable {
+    pub fn new(n: usize) -> Self {
+        RouteTable {
+            n,
+            paths: vec![None; n * n],
+        }
+    }
+
+    #[inline]
+    pub fn set(&mut self, src: usize, dst: usize, path: Vec<usize>) {
+        self.paths[src * self.n + dst] = Some(path);
+    }
+
+    pub fn lookup(&self, src: usize, dst: usize) -> Option<Vec<LinkIx>> {
+        self.paths[src * self.n + dst]
+            .as_ref()
+            .map(|path| path.iter().map(|&i| LinkIx::new(i)).collect())
+    }
+}
+
 /// The network topology and hardware configuration of the cluster.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Cluster {
@@ -111,12 +138,31 @@ pub struct Cluster {
     node_map: HashMap<String, NodeIndex>,
     num_hosts: usize,
     num_racks: usize,
+    /// Present only for non-tree topologies; see [`RouteTable`].
+    #[serde(default)]
+    route_table: Option<RouteTable>,
 }
 
 impl Cluster {
     #[inline]
     pub fn new() -> Self {
         Default::default()
+    }
+
+    /// Install precomputed paths, switching this cluster to table-driven routing.
+    #[inline]
+    pub fn set_route_table(&mut self, table: RouteTable) {
+        self.route_table = Some(table);
+    }
+
+    #[inline]
+    pub fn route_table(&self) -> Option<&RouteTable> {
+        self.route_table.as_ref()
+    }
+
+    #[inline]
+    pub fn raw_graph(&self) -> &Graph<Node, Link> {
+        &self.graph
     }
 
     pub fn refresh_node_map(&mut self) {
@@ -146,6 +192,7 @@ impl Cluster {
             node_map,
             num_hosts,
             num_racks,
+            route_table: None,
         }
     }
 
@@ -220,6 +267,19 @@ impl TopologyMultiPath for Cluster {
         flow: &Flow,
         load_balancer: &mut Option<Box<dyn LoadBalancer>>,
     ) -> Route {
+        if let Some(table) = &self.route_table {
+            let src_id = self.node_map[&flow.src];
+            let dst_id = self.node_map[&flow.dst];
+            let path = table
+                .lookup(src_id.index(), dst_id.index())
+                .unwrap_or_else(|| panic!("no route from {} to {}", flow.src, flow.dst));
+            return Route {
+                from: src_id,
+                to: dst_id,
+                path,
+            };
+        }
+
         let Some(load_balancer) = load_balancer else {
             return self.resolve_route(
                 &flow.src,
@@ -381,6 +441,17 @@ impl Topology for Cluster {
         log::debug!("searching route from {} to {}", src, dst);
         let src_id = self.node_map[src];
         let dst_id = self.node_map[dst];
+
+        if let Some(table) = &self.route_table {
+            let path = table
+                .lookup(src_id.index(), dst_id.index())
+                .unwrap_or_else(|| panic!("no route from {} to {}", src, dst));
+            return Route {
+                from: src_id,
+                to: dst_id,
+                path,
+            };
+        }
 
         log::trace!("src_node: {:?}, dst_node: {:?}", g[src_id], g[dst_id]);
         assert_eq!(g[src_id].depth, g[dst_id].depth);
