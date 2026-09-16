@@ -229,6 +229,21 @@ impl Simulator {
         }
     }
 
+    pub fn fabric_report(&self) -> crate::instrument::FabricReport {
+        // retired set, not emit: rollback re-emits flows
+        let mut builder = crate::instrument::ReportBuilder::new(&self.cluster);
+        for fs in &self.state.retired_flows {
+            let f = fs.borrow();
+            builder.record(
+                &f.flow.src,
+                &f.flow.dst,
+                f.flow.bytes as f64,
+                &f.route.path,
+            );
+        }
+        builder.finish()
+    }
+
     pub fn suspend(&mut self, _path: &std::path::Path) {
         // dump all running states of the simulator
         unimplemented!();

@@ -152,6 +152,7 @@ fn main() {
         .iter()
         .map(|r| (r.ts + r.dura.unwrap_or(0)) as f64)
         .fold(0.0, f64::max);
+    let report = sim.fabric_report();
 
     if args.json {
         println!(
@@ -164,6 +165,11 @@ fn main() {
                 "flows": total_flows,
                 "alltoall_flows": a2a_flows,
                 "iteration_ms": makespan_ns / 1e6,
+                "bandwidth_tax": report.bandwidth_tax(),
+                "mean_hops": report.mean_hops(),
+                "load_imbalance": report.load_imbalance(),
+                "logical_bytes": report.logical_bytes,
+                "host_tx_bytes": report.host_tx_bytes,
             }))
             .unwrap()
         );
@@ -173,6 +179,7 @@ fn main() {
         println!("collective:   {} ({})", args.collective, placement);
         println!("flows:        {} ({} all-to-all)", total_flows, a2a_flows);
         println!("iteration:    {:.3} ms", makespan_ns / 1e6);
+        println!("{}", report.summary());
     }
 }
 
