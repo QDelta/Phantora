@@ -26,7 +26,8 @@ COPY pytorch /phantora/pytorch
 WORKDIR /phantora/pytorch
 ENV CUDA_HOME=/usr/local/cuda
 ENV LD_LIBRARY_PATH=$CUDA_HOME/lib64:$LD_LIBRARY_PATH
-ENV TORCH_CUDA_ARCH_LIST="8.0;9.0"
+ARG TORCH_CUDA_ARCH_LIST="8.0;9.0"
+ENV TORCH_CUDA_ARCH_LIST=${TORCH_CUDA_ARCH_LIST}
 ENV TORCH_NVCC_FLAGS="-Xfatbin -compress-all"
 ENV PYTORCH_BUILD_VERSION=2.9.1
 ENV PYTORCH_BUILD_NUMBER=1
@@ -42,7 +43,8 @@ RUN --mount=type=cache,target=/var/cache/ccache \
     MAX_JOBS=${MAX_JOBS:-$(( $(nproc) / 4 ))} \
     python3 -m pip install --no-cache-dir --verbose -e .
 # may also take a while
-RUN FLASH_ATTN_CUDA_ARCHS="80;90" \
+ARG FLASH_ATTN_CUDA_ARCHS="80;90"
+RUN FLASH_ATTN_CUDA_ARCHS=${FLASH_ATTN_CUDA_ARCHS} \
     MAX_JOBS=${MAX_JOBS:-$(( $(nproc) / 4 ))} \
     python3 -m pip install --no-cache-dir --verbose --no-build-isolation flash-attn==2.7.3
 
