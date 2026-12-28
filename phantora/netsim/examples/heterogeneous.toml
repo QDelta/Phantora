@@ -1,0 +1,84 @@
+host_mapping = ["rank-0", "rank-1"]
+
+[simulator]
+loopback_speed = 2880
+fairness = "PerFlowMaxMin"
+
+[topology]
+type = "Fabric"
+
+[topology.args]
+name = "mixed-optics"
+
+[[topology.args.devices]]
+name = "host_0"
+kind = "Host"
+ports = 1
+port_bandwidth_gbps = 100
+
+[[topology.args.devices]]
+name = "host_1"
+kind = "Host"
+ports = 1
+port_bandwidth_gbps = 100
+
+[[topology.args.devices]]
+name = "leaf_a"
+kind = "ElectricalPacketSwitch"
+ports = 3
+port_bandwidth_gbps = 100
+
+[[topology.args.devices]]
+name = "leaf_b"
+kind = "ElectricalPacketSwitch"
+ports = 3
+port_bandwidth_gbps = 100
+
+[[topology.args.devices]]
+name = "slow_ocs"
+kind = "OpticalCircuitSwitch"
+ports = 4
+port_bandwidth_gbps = 100
+reconfiguration_latency_ns = 10000000
+
+[[topology.args.devices]]
+name = "fast_ocs"
+kind = "OpticalCircuitSwitch"
+ports = 2
+port_bandwidth_gbps = 100
+reconfiguration_latency_ns = 500
+
+[[topology.args.links]]
+from = { device = "host_0", port = 0 }
+to = { device = "leaf_a", port = 0 }
+bandwidth_gbps = 100
+
+[[topology.args.links]]
+from = { device = "host_1", port = 0 }
+to = { device = "leaf_b", port = 0 }
+bandwidth_gbps = 100
+
+[[topology.args.links]]
+from = { device = "leaf_a", port = 1 }
+to = { device = "slow_ocs", port = 0 }
+bandwidth_gbps = 50
+
+[[topology.args.links]]
+from = { device = "leaf_b", port = 1 }
+to = { device = "slow_ocs", port = 1 }
+bandwidth_gbps = 50
+
+[[topology.args.links]]
+from = { device = "leaf_a", port = 2 }
+to = { device = "fast_ocs", port = 0 }
+bandwidth_gbps = 100
+
+[[topology.args.links]]
+from = { device = "leaf_b", port = 2 }
+to = { device = "fast_ocs", port = 1 }
+bandwidth_gbps = 100
+
+# The slow path is active. The fast switch is wired but unpaired.
+[[topology.args.circuits]]
+device = "slow_ocs"
+ports = [0, 1]

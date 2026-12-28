@@ -1,7 +1,9 @@
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
 use fnv::FnvHashMap as HashMap;
 use lazy_static::lazy_static;
+use petgraph::visit::EdgeRef;
 use petgraph::{
     dot::Dot,
     graph::{EdgeIndex, EdgeIndices, Graph, NodeIndex},
@@ -111,6 +113,8 @@ pub struct Cluster {
     node_map: HashMap<String, NodeIndex>,
     num_hosts: usize,
     num_racks: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fabric_spec: Option<crate::fabric::FabricSpec>,
 }
 
 impl Cluster {
@@ -121,13 +125,79 @@ impl Cluster {
 
     pub fn refresh_node_map(&mut self) {
         let mut node_map = HashMap::default();
-        for link_ix in self.all_links() {
-            let dst = self.get_target(link_ix);
+        for dst in self.graph.node_indices() {
             let dst_name = self.graph[dst].name.clone();
             log::debug!("dst_name: {}", dst_name);
             *node_map.entry(dst_name).or_insert(dst) = dst;
         }
         self.node_map = node_map;
+    }
+
+    /// Physical devices and circuit configuration, when built from a Fabric.
+    /// The routed graph contains hosts/EPSs and collapsed optical paths.
+    pub fn fabric_spec(&self) -> Option<&crate::fabric::FabricSpec> {
+        self.fabric_spec.as_ref()
+    }
+
+    pub(crate) fn set_fabric_spec(&mut self, spec: crate::fabric::FabricSpec) {
+        self.fabric_spec = Some(spec);
+    }
+
+    fn resolve_fabric_route(&self, src: &str, dst: &str, hint: &RouteHint) -> Route {
+        let from = self.get_node_index(src);
+        let to = self.get_node_index(dst);
+        let mut path = Vec::new();
+        if from == to {
+            if matches!(hint, RouteHint::VirtAddr(Some(a), Some(b)) if a != b) {
+                // Match legacy inter-VM access-port accounting without
+                // assuming a tree's parent/child orientation.
+                let link = self
+                    .graph
+                    .edges(from)
+                    .map(|edge| edge.id())
+                    .min()
+                    .unwrap_or_else(|| panic!("host {src} has no active access link"));
+                path.extend([link, self.get_reverse_link(link)]);
+            }
+        } else {
+            let mut seen = vec![false; self.graph.node_count()];
+            let mut parent = vec![None; self.graph.node_count()];
+            let mut pending = VecDeque::from([from]);
+            seen[from.index()] = true;
+            while let Some(node) = pending.pop_front() {
+                if node == to {
+                    break;
+                }
+                if node != from && self.graph[node].is_host() {
+                    continue; // Endpoint hosts are not implicit routers.
+                }
+                let mut edges: Vec<_> = self
+                    .graph
+                    .edges(node)
+                    .map(|edge| (edge.target(), edge.id()))
+                    .collect();
+                edges.sort_unstable();
+                for (next, link) in edges {
+                    if !seen[next.index()] {
+                        seen[next.index()] = true;
+                        parent[next.index()] = Some((node, link));
+                        pending.push_back(next);
+                    }
+                }
+            }
+            assert!(
+                seen[to.index()],
+                "no configured fabric route from {src} to {dst}"
+            );
+            let mut node = to;
+            while node != from {
+                let (previous, link) = parent[node.index()].expect("reachable fabric node");
+                path.push(link);
+                node = previous;
+            }
+            path.reverse();
+        }
+        Route { from, to, path }
     }
 
     pub fn from_nodes(nodes: Vec<Node>) -> Self {
@@ -146,6 +216,7 @@ impl Cluster {
             node_map,
             num_hosts,
             num_racks,
+            fabric_spec: None,
         }
     }
 
@@ -220,6 +291,13 @@ impl TopologyMultiPath for Cluster {
         flow: &Flow,
         load_balancer: &mut Option<Box<dyn LoadBalancer>>,
     ) -> Route {
+        if self.fabric_spec.is_some() {
+            return self.resolve_fabric_route(
+                &flow.src,
+                &flow.dst,
+                &RouteHint::VirtAddr(flow.vsrc.as_deref(), flow.vdst.as_deref()),
+            );
+        }
         let Some(load_balancer) = load_balancer else {
             return self.resolve_route(
                 &flow.src,
@@ -376,6 +454,9 @@ impl Topology for Cluster {
     /// When psrc == pdst && vsrc != vdst, the flow is inter-VM but the VM colocates, let the flow goes througth the access port of the switch.
     /// Otherwise, resolve the route as normal.
     fn resolve_route(&self, src: &str, dst: &str, hint: &RouteHint) -> Route {
+        if self.fabric_spec.is_some() {
+            return self.resolve_fabric_route(src, dst, hint);
+        }
         let g = &self.graph;
 
         log::debug!("searching route from {} to {}", src, dst);

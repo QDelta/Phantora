@@ -17,6 +17,9 @@ You add a few lines to your training script to enable the Phantora tracer, then 
 
 The framework's own logging then emits the metrics it would on a real cluster — produced from a single GPU and a virtual cluster configuration of your choosing.
 
+For explicit devices, heterogeneous link rates, and optical port pairings, see
+the [configured network fabrics guide](phantora/netsim/README.md).
+
 ## What Phantora can simulate
 
 Phantora runs your **unmodified** Megatron-LM, DeepSpeed, or TorchTitan training script and estimates how it would perform on a virtual cluster you describe — any GPU count, per-GPU VRAM, and network topology — all from a single GPU.

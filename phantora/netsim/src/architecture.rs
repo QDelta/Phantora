@@ -45,6 +45,10 @@ pub enum TopoArgs {
         /// Type of network load balancer
         load_balancer_type: LoadBalancerType,
     },
+
+    /// Configured devices, physical cables and active optical circuits (TOML).
+    #[command(skip)]
+    Fabric(crate::fabric::FabricSpec),
 }
 
 impl TopoArgs {
@@ -90,6 +94,9 @@ impl TopoArgs {
                 host_bw,
                 rack_bw: rack_uplink_port_bw * nspines as f64,
             },
+            Self::Fabric(_) => {
+                panic!("a heterogeneous fabric cannot be converted to a uniform tree")
+            }
         }
     }
 
@@ -98,6 +105,7 @@ impl TopoArgs {
         match self {
             &Self::Arbitrary { .. } | &Self::FatTree { .. } => 1,
             &Self::TwoLayerMultiPath { nspines, .. } => nspines,
+            Self::Fabric(_) => panic!("nroots is not defined for a heterogeneous fabric"),
         }
     }
 
@@ -107,6 +115,7 @@ impl TopoArgs {
             &Self::Arbitrary { nracks, .. } => nracks,
             &Self::FatTree { .. } => self.by_arbitrary_topo().nracks(),
             &Self::TwoLayerMultiPath { .. } => self.by_arbitrary_topo().nracks(),
+            Self::Fabric(_) => panic!("nracks is not defined for a heterogeneous fabric"),
         }
     }
 
@@ -116,6 +125,7 @@ impl TopoArgs {
             &Self::Arbitrary { rack_size, .. } => rack_size,
             &Self::FatTree { .. } => self.by_arbitrary_topo().rack_size(),
             &Self::TwoLayerMultiPath { .. } => self.by_arbitrary_topo().rack_size(),
+            Self::Fabric(_) => panic!("rack_size is not defined for a heterogeneous fabric"),
         }
     }
 
@@ -125,6 +135,7 @@ impl TopoArgs {
             &Self::Arbitrary { host_bw, .. } => host_bw,
             &Self::FatTree { .. } => self.by_arbitrary_topo().host_bw(),
             &Self::TwoLayerMultiPath { .. } => self.by_arbitrary_topo().host_bw(),
+            Self::Fabric(_) => panic!("host_bw is not uniform in a heterogeneous fabric"),
         }
     }
 
@@ -134,6 +145,7 @@ impl TopoArgs {
             &Self::Arbitrary { rack_bw, .. } => rack_bw,
             &Self::FatTree { bandwidth, .. } => bandwidth,
             &Self::TwoLayerMultiPath { .. } => self.by_arbitrary_topo().rack_bw(),
+            Self::Fabric(_) => panic!("rack_bw is not defined for a heterogeneous fabric"),
         }
     }
 }
@@ -168,6 +180,7 @@ impl std::fmt::Display for TopoArgs {
                 "twolayermultipath_{}_{}_{}_{}g_{}g_{:?}",
                 nspines, nracks, rack_size, host_bw, rack_uplink_port_bw, load_balancer_type,
             ),
+            TopoArgs::Fabric(spec) => write!(f, "fabric_{}", spec.name),
         }
     }
 }

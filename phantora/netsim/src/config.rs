@@ -66,5 +66,37 @@ pub fn build_cloud(setting: &Config) -> Cluster {
             host_bw.gbps(),
             rack_uplink_port_bw.gbps(),
         ),
+        TopoArgs::Fabric(ref spec) => {
+            let cluster = spec
+                .build_cluster()
+                .unwrap_or_else(|error| panic!("invalid fabric configuration: {error}"));
+            assert_eq!(
+                setting.host_mapping.len(),
+                cluster.num_hosts(),
+                "host_mapping must have one entry per fabric host"
+            );
+            let unique: std::collections::HashSet<_> = setting.host_mapping.iter().collect();
+            assert!(
+                unique.len() == setting.host_mapping.len()
+                    && setting
+                        .host_mapping
+                        .iter()
+                        .all(|name| !name.trim().is_empty()),
+                "fabric host_mapping entries must be nonempty and unique"
+            );
+            // SimulatorBuilder maps external names to host_0, host_1, ... .
+            // Keep this existing convention at the configuration boundary;
+            // FabricSpec::build_cluster itself permits arbitrary host names.
+            for index in 0..cluster.num_hosts() {
+                let name = format!("host_{index}");
+                assert!(
+                    spec.devices.iter().any(|device| {
+                        device.kind == crate::fabric::DeviceKind::Host && device.name == name
+                    }),
+                    "configured fabric hosts must be named host_0..host_N; missing {name}"
+                );
+            }
+            cluster
+        }
     }
 }
